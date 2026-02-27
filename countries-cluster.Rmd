@@ -1,0 +1,418 @@
+---
+title: "Clustering the Countries by using Unsupervised Learning for HELP International"
+output:
+  pdf_document: default
+  html_document: default
+date: "2024-11-23"
+---
+
+**Link to the dataset:** 
+https://www.kaggle.com/datasets/rohan0301/unsupervised-learning-on-country-data/data
+
+# Background
+HELP International is a humanitarian NGO committed to alleviating poverty and providing essential resources to underdeveloped and disaster-stricken countries. With $10 million raised, the organization seeks to **strategically allocate resources to countries most in need by employing data-driven approaches to analyze socio-economic and health indicators.**
+
+## Problem Statement
+The CEO of HELP International must decide which countries to prioritize for aid. Our task is to cluster countries based on socio-economic and health factors to identify those requiring the most urgent assistance and provide actionable recommendations for resource allocation.
+
+## Objective
+To categorize countries using socio-economic and health indicators to determine their overall development and identify those in dire need of HELP International's aid.
+
+# Code
+
+## 1. Installing required packages
+```{r}
+# Packages
+library(dplyr)
+library(ggplot2)
+library(ggpubr)
+library(ggthemes)
+library(corrplot)
+library(cluster)
+library(rpart)
+library(purrr)
+```
+
+## 2. Load the dataset and check for null values
+```{r}
+df_raw <- read.csv("Country-data.csv", header = TRUE, row.names=1) # loading csv into a dataframe
+head(df_raw) # checking first 5 columns of the dataset
+is.null(df_raw) # checking if the dataset has null values
+```
+After initial analysis, we can see that the dataset does not have any null values.
+
+## 3. Exploratory Data Analysis
+
+### Features in the dataset
+```{r}
+colnames(df_raw) # checking the names of columns
+df <- df_raw # keeping a copy of the raw dataset for scaling later
+```
+
+The features in the dataset are:
+
+- **child_mort**: Death of children under 5 years of age per 1000 live births
+
+- **exports**: Exports of goods and services per capita. Given as percentage of the GDP per capita
+
+- **health**: Total health spending per capita. Given as percentage of GDP per capita
+
+- **imports**: Imports of goods and services per capita. Given as percentage of the GDP per capita
+
+- **income**: Net income per person
+
+- **inflation**: The measurement of the annual growth rate of the Total GDP
+
+- **life_expec**: The average number of years a new born child would live if the current mortality patterns are to remain the same
+
+- **total_fer**: The number of children that would be born to each woman if the current age-fertility rates remain the same.
+
+- **gdpp**: The GDP per capita. Calculated as the Total GDP divided by the total population.
+
+
+### Histogram of all features
+```{r}
+par(mfrow = c(2, 5), mar = c(4, 4, 2, 1))  # arrange the plots in 2 rows and 5 columns with margins
+
+# plot histograms and add density lines for each variable
+hist(df$child_mort, main = "Child Mortality", xlab = "Child Mortality", col = "lightblue", border = "black", prob = TRUE)
+lines(density(df$child_mort), col = "black", lwd = 1)  # Add a red density line
+
+hist(df$exports, main = "Exports", xlab = "Exports", col = "lightgreen", border = "black", prob = TRUE)
+lines(density(df$exports), col ="black", lwd = 1)
+
+hist(df$health, main = "Health", xlab = "Health", col = "lightcoral", border = "black", prob = TRUE)
+lines(density(df$health), col = "black", lwd = 1)
+
+hist(df$imports, main = "Imports", xlab = "Imports", col = "lightyellow", border = "black", prob = TRUE)
+lines(density(df$imports), col = "black", lwd = 1)
+
+hist(df$income, main = "Income", xlab = "Income", col = "lightpink", border = "black", prob = TRUE)
+lines(density(df$income), col = "black", lwd = 1)
+
+hist(df$inflation, main = "Inflation", xlab = "Inflation", col = "lightgreen", border = "black", prob = TRUE)
+lines(density(df$inflation), col = "black", lwd = 1)
+
+hist(df$life_expec, main = "Life Expectancy", xlab = "Life Expectancy", col = "lightblue", border = "black", prob = TRUE)
+lines(density(df$life_expec), col = "black", lwd = 1)
+
+hist(df$total_fer, main = "Total Fertility", xlab = "Total Fertility", col = "lightgrey", border = "black", prob = TRUE)
+lines(density(df$total_fer), col = "black", lwd = 1)
+
+hist(df$gdpp, main = "GDP per Capita", xlab = "GDP per Capita", col = "cornflowerblue", border = "black", prob = TRUE)
+lines(density(df$gdpp), col = "black", lwd = 1)
+
+par(mfrow = c(1, 1)) #reset the plotting area to the default single plot
+```
+
+**General Observations**
+
+- Skewness: Many of the variables (e.g., Child Mortality, Exports, Imports, Income, Inflation, GDP per Capita) exhibit right-skewed distributions, indicating that most countries have relatively low values for these metrics, with a few countries showing significantly higher values.
+
+- Density Peaks: The peaks in the density curves suggest where most countries fall within the range of values for each variable.
+
+**Variable-Specific Insights**
+
+- Child Mortality: Highly skewed to the right. Most countries have low child mortality rates, but a few have extremely high rates.
+
+- Exports and Imports: Both variables are right-skewed. Most countries have low export and import percentages relative to their GDP, with only a few countries having high levels of trade.
+
+- Health: This variable appears more symmetrically distributed compared to others. The majority of countries spend a moderate amount on health as a percentage of their GDP, with fewer countries at the extremes.
+
+- Income: Strongly right-skewed. Most countries have low to moderate income levels, but a small number of countries have very high incomes.
+
+- Inflation: Extremely right-skewed with a sharp peak near zero. Most countries have low inflation rates, while a few experience much higher inflation.
+
+- Life Expectancy: The distribution is left-skewed, opposite of the others. Most countries have a high life expectancy, with fewer countries having low values.
+
+- Total Fertility: Right-skewed distribution. Most countries have low fertility rates, while a few have much higher rates.
+
+- GDP per Capita: Strongly right-skewed. The majority of countries have low GDP per capita, with a few wealthier countries driving the higher values.
+
+### Boxplot to visually check for descriptive statistics and outliers
+
+```{r}
+par(mfrow = c(2, 5), mar = c(4, 4, 2, 1))  # arrange the plots in 2 rows and 5 columns with margins
+
+# boxplot for each feature
+boxplot(df$child_mort, main = "Child Mortality", ylab = "Child Mortality", col = "lightblue")
+boxplot(df$exports, main = "Exports", ylab = "Exports", col = "lightgreen")
+boxplot(df$health, main = "Health", ylab = "Health", col = "lightcoral")
+boxplot(df$imports, main = "Imports", ylab = "Imports", col = "lightyellow")
+boxplot(df$income, main = "Income", ylab = "Income", col = "lightpink")
+boxplot(df$inflation, main = "Inflation", ylab = "Inflation", col = "lightgreen")
+boxplot(df$life_expec, main = "Life Expectancy", ylab = "Life Expectancy", col = "lightblue")
+boxplot(df$total_fer, main = "Total Fertility", ylab = "Total Fertility", col = "lightgrey")
+boxplot(df$gdpp, main = "GDP per Capita", ylab = "GDP per Capita", col = "cornflowerblue")
+
+par(mfrow = c(1, 1)) # reset the plotting area to the default single plot
+
+```
+
+
+**Descriptive analysis of the box plots:**
+
+- Child Mortality: The majority of child mortality rates are below 50, with some outliers extending above 200.
+
+- Exports: Most countries have export values below 50, with outliers reaching up to 200.
+
+- Health: Health expenditure typically falls between 5 and 10, with a few outliers exceeding 15.
+
+- Imports: Most import values lie below 50, but some countries have values over 150.
+
+- Income: Median income is low, though a few countries exhibit significantly higher values, exceeding 120,000.
+
+- Inflation: The inflation rate is mostly low, with a median near 5, but some extreme outliers exceed 100.
+
+- Life Expectancy: Most countries have life expectancy between 60 and 80, with a few outliers below 50.
+
+- Total Fertility: Fertility rates typically fall between 2 and 4, with some higher values up to 7.
+
+- GDP per Capita: The GDP per capita for most countries is low, but there are a few significant outliers exceeding 80,000.
+
+
+### Correlation among features using corrplot
+
+```{r}
+M <- cor(df) # calculating the correlation matrix
+corrplot(M, method = 'number', cl.pos = 'b') # visualizing correlation using numbers
+corrplot(M, method = 'color', cl.pos = 'b') # visualizing correlation using color
+```
+
+We can see from the correlation plot that features like child_mort, life_expec, income and gdpp show strong correlations with certain variables. We will now explore these correlations in detail.
+
+
+### Visualizing positive, negative and no correlation pairs of features
+
+**Income vs GDPP**
+```{r}
+# a scatter plot between income and gdpp to show positive correlation (0.90)
+plot(df$income, df$gdpp, 
+     main = "Pair Plot: Income vs GDP per Capita", 
+     xlab = "Income", 
+     ylab = "GDP per Capita", 
+     pch = 16,         # Use filled circles for points
+     col = "lightblue")     # Color of the points
+```
+
+We can see visually that the increase in the income(x) shows increase in the gdpp(y), indicating positive correlation.
+
+**Life Expectancy vs Child Mortality Rate**
+```{r}
+# a scatter plot between life expectancy and child mortality to show negative correlation (-0.85)
+plot(df$life_expec, df$child_mort, 
+     main = "Pair Plot: Life Expectancy vs Child Mortality Rate", 
+     xlab = "Life_Expectancy", 
+     ylab = "Child Mortality Rate", 
+     pch = 16,         # Use filled circles for points
+     col = "Pink")     # Color of the points
+```
+
+We can see visually that the increase in the life_expectancy(x) shows decrease in the child_mortality_rate(y), indicating negative correlation.
+
+**Life Expectancy vs Imports**
+```{r}
+# Plot a scatter plot between life expectancy and imports to show almost null correlation (0.10)
+plot(df$life_expec, df$imports, 
+     main = "Pair Plot: Life Expectancy vs Imports", 
+     xlab = "Life_Expectancy", 
+     ylab = "Imports", 
+     pch = 16,         # Use filled circles for points
+     col = "lightgreen")     # Color of the points
+```
+
+We can see visually that the increase in the life_expectancy(x) doesn't show any significant pattern of increase or decrease in the imports(y), indicating no significant correlation between the two features.
+
+## 4. Data preprocessing
+
+### Data standardization
+
+We standardize the features as each feature is in a different scale.
+
+```{r}
+df <- scale(df_raw) #standardize the numerical features of the dataset
+df <- as.data.frame(df)
+```
+
+## 5. Clustering
+
+To address our problem statement, we will employ unsupervised machine learning techniques, specifically clustering, to categorize countries based on socio-economic and health-related factors that signify their overall development status. Firstly, we check the ideal value for the number of our clusters, k, using the elbow method for k-means.
+
+### K-Means Clustering
+
+```{r}
+# use map_dbl to run many models with varying value of k (centers)
+tot_withinss <- map_dbl(1:10,  function(k){
+  model <- kmeans(x = df, centers = k)
+  model$tot.withinss
+})
+
+# generate a data frame containing both k and tot_withinss
+elbow_df <- data.frame(
+  k = 1:10,
+  tot_withinss = tot_withinss
+)
+plot(elbow_df$k, elbow_df$tot_withinss, type = "o", pch = 16, 
+     xlab = "Number of Clusters (k)", ylab = "Total Within-Cluster Sum of Squares (Tot.Withinss)",
+     main = "Elbow Method for Optimal k")
+```
+
+After analyzing the Elbow method plot, we chose k = 3 as the optimal number of clusters, as it represents the point where the total within-cluster sum of squares (tot.withinss) shows a clear inflection.
+
+```{r}
+kmf <- kmeans(df, 3, iter.max=200) # k-means clustering choosing k=3
+kmf
+```
+
+The descriptive statistics of each feature in the three cluster is seen in the table below (rounded off values):
+
+| Cluster | child_mort | exports  | health  | imports | income  | inflation | life_expec | total_fer | gdpp   |
+|---------|------------|----------|---------|---------|---------|-----------|------------|-----------|--------|
+| 1       | -0.82      | 0.64     | 0.73    | 0.19    | 1.48    | -0.48     | 1.08       | -0.79     | 1.61   |
+| 2       | -0.41      | -0.03    | -0.22   | 0.02    | -0.25   | -0.02     | 0.25       | -0.42     | -0.35  |
+| 3       | 1.36       | -0.44    | -0.16   | -0.19   | -0.68   | 0.40      | -1.28      | 1.36      | -0.60  |
+
+
+**Breakdown of each each cluster by looking at the cluster descriptive statistics:**
+
+### **Cluster 1 - Most Developed:**
+*Australia, Austria, Bahrain, Belgium, Brunei, Canada, Cyprus, Czech Republic, Denmark, Finland,* *France, Germany, Greece, Iceland, Ireland, Israel, Italy, Japan, Kuwait, Luxembourg, Malta, Moldova,* *Montenegro, Netherlands, New Zealand, Norway, Portugal, Qatar, Slovakia, Slovenia, Singapore, South* *Africa, South Korea, Spain, Sweden, Switzerland, United Arab Emirates, United Kingdom, United* *States.*
+
+These are the wealthiest and most developed countries, with high income levels, excellent healthcare systems, long life expectancy, and well-established infrastructure. These countries have generally already achieved a high standard of living and may require less external aid but could still benefit from specific forms of assistance like disaster relief and humanitarian aid.
+
+### **Cluster 2 - Developing / Mid-Developed:**
+*Albania, Algeria, Antigua and Barbuda, Argentina, Azerbaijan, Bahamas, Bangladesh, Barbados,* *Belarus, Belize, Bhutan, Bolivia, Bosnia and Herzegovina, Brazil, Bulgaria, Cambodia, Cape Verde,* *China, Colombia, Costa Rica, Croatia, Cyprus, Dominican Republic, Ecuador, Egypt, El Salvador,* *Estonia, Fiji, Georgia, Grenada, Guatemala, Guyana, Haiti, Hungary, Iceland, India, Indonesia, Iran,* *Jamaica, Jordan, Kazakhstan, Kyrgyz Republic, Latvia, Lebanon, Libya, Lithuania, Luxembourg,* *Macedonia, FYR, Madagascar, Malaysia, Maldives, Mauritius, Micronesia, Fed. Sts., Moldova, Mongolia,* *Montenegro, Morocco, Myanmar, Namibia, Nepal, Omen, Panama, Paraguay, Peru, Philippines, Poland,* *Romania, Russia, Samoa, Saudi Arabia, Seychelles, Solomon Islands, Sri Lanka, St. Vincent and the* *Grenadines, Suriname, Tajikistan, Thailand, Tonga, Tunisia, Turkey, Turkmenistan, Ukraine, Uruguay,* *Uzbekistan, Vanuatu, Venezuela, Vietnam.*
+
+These are countries that are in the middle stages of development. They are typically experiencing moderate growth, with some challenges in areas such as healthcare, education, infrastructure, or income inequality. These countries have more room for improvement and may benefit from targeted aid or development programs.
+
+
+### **Cluster 3 - Least Developed:**
+*Afghanistan, Angola, Benin, Botswana, Burkina Faso, Burundi, Cameroon, Central African Republic, Chad,* *Comoros, Congo, Dem. Rep., Congo, Rep., Cote d'Ivoire, Equatorial Guinea, Eritrea, Gabon, Gambia,* *Ghana, Guinea, Guinea-Bissau, Haiti, Iraq, Kenya, Kiribati, Laos, Lesotho, Liberia, Madagascar, Malawi,* *Mali, Mauritania, Mozambique, Namibia, Niger, Nigeria, Pakistan, Rwanda, Senegal, Sierra* *Leone, Sudan, Tanzania, Timor-Leste, Togo, Uganda, Yemen, Zambia.*
+
+These countries are the least developed, often facing significant challenges such as high poverty, poor healthcare, low life expectancy, and limited access to basic services. They are in urgent need of aid and support to help improve their socio-economic conditions and quality of life.
+
+
+In summary, these clusters categorize countries into three groups based on their overall development, with 84 countries being moderately developed, 47 countries being the least developed and in greater need of aid, and 36 countries being the most developed with higher levels of socio-economic stability. **As a part of our recommendation, HELP international should prioritize distributing aid to countries clustered in Cluster 3, as they are seen as the least developed based on the descriptive statistics of all the indicators.**
+
+### Visualizing the clusters
+```{r}
+# cluster visualization
+clusplot(df, kmf$cluster,
+         lines = 0,
+         shade = TRUE,
+         color = TRUE,
+         labels = 0,
+         span = TRUE,
+         main = '2D_represent_clust')
+```
+
+We can see that each one of the ellipses in our graph represents a group of countries with a similar socio-economic profile. 
+
+Represented in the red ellipse are the most developed countries.
+
+Represented in the pink ellipse are the represents the Developing / Mid-Developed countries.
+
+Represented in the blue ellipse are the least developed countries, which are the ones in the need of more help from the international aid. 
+
+There is also an overlap in between the blue and pink clusters, which indicates that there are some countries that have transitional socio-economic characteristics. 
+
+### Visualizing the cluster formation for each variable individually
+
+```{r}
+plot(df_raw, col = kmf$cluster) #pair plots
+
+#individual feature clustering
+plot(df_raw$income, col = kmf$cluster)    
+plot(df_raw$gdpp, col = kmf$cluster)  
+plot(df_raw$imports, col = kmf$cluster)    
+plot(df_raw$exports, col = kmf$cluster)
+plot(df_raw$child_mort, col = kmf$cluster)
+plot(df_raw$health, col = kmf$cluster)
+plot(df_raw$inflation, col = kmf$cluster)
+plot(df_raw$life_expec, col = kmf$cluster)
+plot(df_raw$total_fer, col = kmf$cluster)
+```
+
+As we can see from the plots, GDP and Income are contributing to form clusters, which means that these two factors have an important role in the grouping.
+
+In contrast, the ones have the lowest influence are inflation, imports and exports. These variables are not showing cluster trends individually. 
+
+### Hierarchial Clustering
+
+We decided to do hierarchical clustering due to the nature of our dataset, which allowed us to have a better understanding of the relationships between the countries. 
+
+```{r}
+dist_countries <- dist(df) # Distance between countries 
+hc_countries <- hclust(dist_countries, method = 'complete')
+cluster_assign <- cutree(hc_countries, k = 3) # two clusters
+clustdf <- mutate(df_raw, cluster = cluster_assign) # Create new variable in the dataset
+clustdf
+```
+
+
+```{r}
+c2<-cbind(clustdf$cluster)  # check each data falls to each cluster with cbind function
+c2
+```
+
+
+```{r}
+## Dendrograms: trees with branches and leaves
+d <- dist(df)
+hfit <- hclust(d, method="ward.D2")
+plot(hfit)
+grps <- cutree(hfit, k=3) # cuttree refers to the number of branches
+grps
+rect.hclust(hfit,k=3, border = "red")
+```
+
+The dendrogram shows the process of clustering. In this diagram, each leaf represents a country, the branches represent how much and when are countries merged and the height of the branches show us the distance between the clusters being merged together. 
+
+As we can see the countries that have similar socioeconomic characteristics are merged in early stages and the ones have different characteristics are merged later on the tree. 
+
+Finally, the red boxes in the graph indicate the 3 clusters identified before. 
+
+
+```{r}
+mdist <- dist(df)
+hcdist_complete <- hclust(mdist, method = "complete")
+hcdist_single <- hclust(mdist, method = "single")
+hcdist_average <- hclust(mdist, method = "average")
+
+par(mfrow = c(1,3))
+plot(hcdist_complete, main = 'Complete Linkage')
+plot(hcdist_single , main = 'Single Linkage')
+plot(hcdist_average, main = 'Average Linkage')
+```
+
+
+The linkage methods were used to define the distance between the clusters because we did a hierarchical clustering. 
+
+For the complete linkage we have compact clusters and clear separations between them. 
+
+For the single linkage the clusters connect across the data set (as a difference with the complete linkage, where they only merge if the clusters are close enough).
+
+And for the average linkage, this one shows us a balance between the two previous trees, it avoids either compact clusters or the chaining that forms with the single linkage. 
+
+By the visualization of the dendrograms, Nigeria and Haiti are two countries who are in more need of the international aid, specially if take a look to the complete linkage plot, were they merge at the last stage. 
+
+Therefore, the best method to interpret our results is the average linkage, which gives us more balanced results.
+
+
+## 6. Conclusion and Recommendation
+
+Based on our analysis on the available data, we can provide the following recommendations to HELP international for fund allocation:
+
+1. Focus on Least Developed Countries (Cluster 3):
+Allocate the majority of the funds to countries in Cluster 3, as these nations exhibit the lowest income levels, highest child mortality rates, and limited access to healthcare and education. These countries require immediate support to improve their basic living conditions.
+
+2. Support Developing Countries (Cluster 2):
+Allocate moderate funding to Cluster 2 countries to strengthen their healthcare and education systems. Investments here can help sustain their developmental progress and prevent them from falling into Cluster 3.
+
+3. Encourage Partnerships with Most Developed Countries (Cluster 1):
+Countries in Cluster 1 may not require direct funding but could be valuable partners for knowledge sharing, training programs, and providing technical expertise to assist development in Clusters 2 and 3.
+
+These recommendations align with HELP International's goal to optimize the impact of its resources by addressing the most critical needs effectively.
+
+
+
